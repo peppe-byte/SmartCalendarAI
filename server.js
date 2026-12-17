@@ -318,6 +318,7 @@ app.get('/api/promemoria', async (req, res) => {
     })));
   } catch (error) {
     console.error('ERRORE LETTURA:', error.message);
+
     res.status(500).json({
       error: 'Impossibile recuperare i promemoria.'
     });
@@ -362,6 +363,7 @@ app.post('/api/promemoria', async (req, res) => {
     });
   } catch (error) {
     console.error('ERRORE CREAZIONE:', error.message);
+
     res.status(500).json({
       error: 'Impossibile creare il promemoria.'
     });
@@ -390,6 +392,7 @@ app.put('/api/promemoria/:id', async (req, res) => {
       if (typeof titolo !== 'string' || !titolo.trim()) {
         return res.status(400).json({ error: 'Titolo non valido.' });
       }
+
       aggiungi('titolo', titolo.trim());
     }
 
@@ -397,6 +400,7 @@ app.put('/api/promemoria/:id', async (req, res) => {
       if (!dataValida(data)) {
         return res.status(400).json({ error: 'Data non valida.' });
       }
+
       aggiungi('data', data);
     }
 
@@ -404,6 +408,7 @@ app.put('/api/promemoria/:id', async (req, res) => {
       if (!orarioValido(orario)) {
         return res.status(400).json({ error: 'Orario non valido.' });
       }
+
       aggiungi('orario', orario);
     }
 
@@ -411,6 +416,7 @@ app.put('/api/promemoria/:id', async (req, res) => {
       if (typeof descrizione !== 'string') {
         return res.status(400).json({ error: 'Descrizione non valida.' });
       }
+
       aggiungi('descrizione', descrizione.trim());
     }
 
@@ -418,6 +424,7 @@ app.put('/api/promemoria/:id', async (req, res) => {
       if (typeof completato !== 'boolean') {
         return res.status(400).json({ error: 'Stato non valido.' });
       }
+
       aggiungi('completato', completato);
     }
 
@@ -449,6 +456,7 @@ app.put('/api/promemoria/:id', async (req, res) => {
     });
   } catch (error) {
     console.error('ERRORE MODIFICA:', error.message);
+
     res.status(500).json({
       error: 'Impossibile modificare il promemoria.'
     });
@@ -478,6 +486,7 @@ app.delete('/api/promemoria/:id', async (req, res) => {
     res.json({ success: true });
   } catch (error) {
     console.error('ERRORE ELIMINAZIONE:', error.message);
+
     res.status(500).json({
       error: 'Impossibile eliminare il promemoria.'
     });
@@ -595,6 +604,7 @@ REGOLE:
     });
   } catch (error) {
     console.error('ERRORE GEMINI:', error);
+
     res.status(500).json({
       error: 'Errore durante la comunicazione con Gemini.'
     });
@@ -610,42 +620,47 @@ app.use((req, res, next) => {
   res.sendFile(path.join(__dirname, 'dist', 'index.html'));
 });
 
-// Avvio server
-app.listen(PORT, '0.0.0.0', async () => {
+// AVVIO SERVER
+const server = app.listen(PORT, '0.0.0.0', async () => {
   console.log(`Smart Calendar AI avviato sulla porta ${PORT}`);
 
   try {
     await pool.query('SELECT NOW()');
-
     console.log('PostgreSQL collegato correttamente!');
-
-    // VERIFICA DATABASE E PROMEMORIA
-    const testDb = await pool.query(`
-      SELECT
-        current_database() AS database,
-        current_schema() AS schema,
-        COUNT(*) AS totale
-      FROM public.promemoria
-    `);
-
-    console.log('DATABASE SERVER:', testDb.rows);
-
-    // Mostra le righe presenti nella tabella
-    const testPromemoria = await pool.query(`
-      SELECT
-        id,
-        titolo,
-        TO_CHAR(data, 'YYYY-MM-DD') AS data,
-        orario,
-        descrizione,
-        completato
-      FROM public.promemoria
-      ORDER BY data ASC, orario ASC
-    `);
-
-    console.log('PROMEMORIA TROVATI DAL SERVER:', testPromemoria.rows);
-
   } catch (error) {
     console.error('ERRORE POSTGRESQL:', error.message);
   }
 });
+
+// CHIUSURA ORDINATA DEL SERVER
+let shuttingDown = false;
+
+async function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+
+  console.log(`Ricevuto ${signal}: chiusura del server...`);
+
+  const timeout = setTimeout(() => {
+    console.error('Timeout durante la chiusura del server.');
+    process.exit(1);
+  }, 10000);
+
+  timeout.unref();
+
+  server.close(async () => {
+    try {
+      await pool.end();
+      console.log('Connessione PostgreSQL chiusa.');
+      clearTimeout(timeout);
+      process.exit(0);
+    } catch (error) {
+      console.error('Errore durante la chiusura:', error.message);
+      clearTimeout(timeout);
+      process.exit(1);
+    }
+  });
+}
+
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
